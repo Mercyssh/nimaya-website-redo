@@ -60,10 +60,41 @@
       { transform: ["translateX(0px)", `translateX(${-distance}px)`] },
       { duration: (distance / speed) * 1000, iterations: Infinity, easing: "linear" }
     );
-    root.addEventListener("mouseenter", () => { anim.playbackRate = 0.5; });
-    root.addEventListener("mouseleave", () => { anim.playbackRate = 1; });
+    const draggable = root.hasAttribute("data-drag");
+    let dragging = false;
+    if (!draggable) {
+      root.addEventListener("mouseenter", () => { anim.playbackRate = 0.5; });
+      root.addEventListener("mouseleave", () => { anim.playbackRate = 1; });
+    } else {
+      // data-drag: grab or swipe the strip sideways to move it; it carries on by itself on release
+      const total = (distance / speed) * 1000;
+      let startX = 0, startT = 0, moved = false;
+      root.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        dragging = true; moved = false;
+        startX = e.clientX; startT = anim.currentTime;
+        anim.pause();
+      });
+      root.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        if (!moved && Math.abs(dx) > 4) { moved = true; root.setPointerCapture(e.pointerId); root.classList.add("is-dragging"); }
+        if (!moved) return;
+        anim.currentTime = (((startT - (dx / speed) * 1000) % total) + total) % total;
+      });
+      const end = () => {
+        if (!dragging) return;
+        dragging = false;
+        root.classList.remove("is-dragging");
+        sync();
+      };
+      root.addEventListener("pointerup", end);
+      root.addEventListener("pointercancel", end);
+      root.addEventListener("dragstart", (e) => e.preventDefault());
+    }
     let inView = true;
     const sync = () => {
+      if (dragging) return;
       if (inView && !document.hidden) anim.playState === "paused" && anim.play();
       else anim.playState === "running" && anim.pause();
     };
@@ -1389,6 +1420,25 @@
     });
   }
 
+  /* ---------- Who Is This For ----------
+     With both lists side by side, every trait box takes the tallest one's height so the columns line up */
+  function initWhoTraits() {
+    const lists = [...document.querySelectorAll(".who__list")];
+    const traits = lists.flatMap((l) => [...l.children]);
+    if (lists.length < 2) return;
+    const sync = () => {
+      traits.forEach((t) => { t.style.minHeight = ""; });
+      const [a, b] = lists.map((l) => l.getBoundingClientRect());
+      if (Math.abs(a.top - b.top) > a.height) return; // stacked: nothing to match
+      const h = Math.max(...traits.map((t) => t.offsetHeight));
+      traits.forEach((t) => { t.style.minHeight = `${h}px`; });
+    };
+    window.addEventListener("resize", sync);
+    window.addEventListener("load", sync);
+    if (document.fonts) document.fonts.ready.then(sync);
+    sync();
+  }
+
   /* ---------- Program cards ----------
      Side by side, both programs' fact boxes take the taller set's height so their tops and bottoms line up */
   function initProgramFacts() {
@@ -1410,6 +1460,7 @@
   /* ---------- Boot ---------- */
   function boot() {
     initProgramFacts();
+    initWhoTraits();
     initOverlays();
     document.querySelectorAll("[data-ticker]").forEach(initTicker);
     initRise(); // before initDraw: script words move into the rise wrappers
